@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spark sur Amazon EMR : un cluster éphémère | Aliou THIAM</title>
+<meta name="claude:search" content="Page de projet qui documente la création d'un cluster Amazon EMR, un calcul PySpark du chiffre d'affaires par pays, puis la suppression du cluster. Étapes, commandes expliquées, captures et difficultés, dans le style d'une étude de cas de portfolio.">
+<meta name="description" content="Projet Big Data réalisé sur AWS : cluster Amazon EMR de 3 machines, traitement PySpark de 100 000 transactions, résultat Parquet dans S3, rôles IAM au moindre privilège. Étapes, commandes et captures.">
+<meta property="og:title" content="Spark sur Amazon EMR : trois machines, un calcul, puis plus rien">
+<meta property="og:description" content="Un cluster Spark éphémère sur AWS, documenté étape par étape, par Aliou THIAM.">
+<meta property="og:image" content="https://emr.aliou-thiam.info/assets/partage.png">
+<meta property="og:url" content="https://emr.aliou-thiam.info/">
+<meta property="og:type" content="article">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Spark sur Amazon EMR : un cluster éphémère", "inLanguage": "fr", "datePublished": "2026-12-23", "author": {"@type": "Person", "name": "Aliou THIAM", "url": "https://aliou-thiam.info/"}, "keywords": "Amazon EMR, Apache Spark, PySpark, YARN, S3, IAM, Parquet"}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F3F5F8;
+    --paper-2:#E8ECF2;
+    --ink:#172238;
+    --muted:#566174;
+    --rule:#CBD3DE;
+    --sync:#1D7A4F;
+    --sync-bg:#E2F2EA;
+    --drift:#B42318;
+    --drift-bg:#FBE7E5;
+    --wait:#8F5B00;
+    --wait-bg:#FBF0DA;
+    --code-fg:#E4E9F1;
+    --sans:"Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono:"JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+    --measure:68ch;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:var(--ink);text-decoration-thickness:1px;text-underline-offset:3px}
+  a:hover{color:var(--sync)}
+  :focus-visible{outline:3px solid var(--sync);outline-offset:3px;border-radius:2px}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+
+  /* ---------- top bar ---------- */
+  .top{border-bottom:1px solid var(--rule)}
+  .top .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-top:14px;padding-bottom:14px;flex-wrap:wrap}
+  .top strong{font-weight:700;letter-spacing:-.01em}
+  .top nav{display:flex;gap:20px;font-size:.95rem;flex-wrap:wrap}
+  .top nav a{text-decoration:none;color:var(--muted)}
+  .top nav a:hover{color:var(--ink);text-decoration:underline}
+
+  /* ---------- hero ---------- */
+  .hero{padding:64px 0 56px}
+  .hero-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:start}
+  h1{font-weight:800;font-size:clamp(2.4rem,5.2vw,4.1rem);line-height:1.02;letter-spacing:-.035em;margin:0 0 24px;max-width:14ch}
+  .lede{font-size:1.2rem;line-height:1.55;color:var(--muted);max-width:52ch;margin:0 0 28px}
+  .stack{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
+  .stack li{border:1px solid var(--ink);padding:3px 10px;border-radius:999px;font-size:.9rem;font-weight:500}
+  .repo-links{margin:24px 0 0;font-size:.98rem}
+  .repo-links a{font-family:var(--mono);font-size:.92rem}
+
+  /* reconciliation widget */
+  .recon{background:#fff;border:1px solid var(--ink);border-radius:6px;padding:22px}
+  .recon-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px;flex-wrap:wrap}
+  .recon-head h2{font-size:1rem;margin:0;font-weight:700}
+  .status{font-family:var(--mono);font-size:.82rem;font-weight:600;padding:4px 10px;border-radius:4px;background:var(--sync-bg);color:var(--sync);transition:background-color .25s,color .25s}
+  .status.drift{background:var(--drift-bg);color:var(--drift)}
+  .status.wait{background:var(--wait-bg);color:var(--wait)}
+  .panes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .pane{background:var(--ink);color:var(--code-fg);border-radius:4px;padding:14px 14px 16px;font:400 .8rem/1.75 var(--mono);overflow-x:auto}
+  .pane h3{font:600 .8rem/1 var(--sans);color:#9FB0C8;margin:0 0 10px;letter-spacing:.01em}
+  .pane .k{color:#9FB0C8}
+  .pane div{white-space:nowrap}
+  .pane .v{padding:0 3px;border-radius:2px;transition:background-color .3s,color .3s}
+  .pane .v.bad{background:var(--drift);color:#fff}
+  .pane .v.good{background:var(--sync);color:#fff}
+  .recon-log{min-height:3.2em;margin:14px 0 16px;font-size:.95rem;color:var(--muted)}
+  .recon-actions{display:flex;gap:10px;flex-wrap:wrap}
+  button{font:600 .95rem var(--sans);border-radius:4px;padding:9px 14px;cursor:pointer;border:1px solid var(--ink);background:var(--ink);color:#fff}
+  button.ghost{background:transparent;color:var(--ink)}
+  button:hover{background:var(--sync);border-color:var(--sync);color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  button:disabled:hover{background:var(--ink);border-color:var(--ink)}
+  button.ghost:disabled:hover{background:transparent;color:var(--ink)}
+
+  /* ---------- sections ---------- */
+  section.block{padding:64px 0;border-top:1px solid var(--rule)}
+  h2.title{font-size:clamp(1.7rem,3vw,2.3rem);line-height:1.1;letter-spacing:-.025em;margin:0 0 16px;font-weight:800;max-width:24ch}
+  .intro{max-width:var(--measure);color:var(--muted);font-size:1.1rem;margin:0 0 32px}
+  p{max-width:var(--measure)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+  .roles{list-style:none;padding:0;margin:0}
+  .roles li{padding:14px 0;border-bottom:1px solid var(--rule);display:grid;grid-template-columns:9.5rem 1fr;gap:16px}
+  .roles li:first-child{border-top:1px solid var(--rule)}
+  .roles b{font-weight:700}
+  .roles span{color:var(--muted)}
+  figure{margin:28px 0}
+  figure[data-shot] img{width:100%;max-width:100%}
+  figure[data-shot] a{display:block;cursor:zoom-in}
+  figure img{display:block;width:auto;max-width:100%;height:auto;border:1px solid var(--rule);border-radius:4px;background:#fff}
+  figcaption{font-size:.93rem;color:var(--muted);margin-top:10px;max-width:var(--measure)}
+  figcaption b{color:var(--ink)}
+  main{counter-reset:fig}
+  figure{counter-increment:fig}
+  figcaption::before{content:"Figure " counter(fig) ". ";font-weight:700;color:var(--ink)}
+
+  /* ---------- steps rail ---------- */
+  .steps{list-style:none;margin:0;padding:0;counter-reset:step}
+  .step{position:relative;padding:0 0 64px 72px}
+  .step::before{content:"";position:absolute;left:21px;top:46px;bottom:0;width:2px;background:var(--rule)}
+  .step:last-child::before{display:none}
+  .node{position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;background:var(--paper);border:2px solid var(--ink);display:grid;place-items:center;font:700 1rem var(--mono)}
+  .step h3{font-size:1.55rem;line-height:1.2;letter-spacing:-.02em;margin:6px 0 12px;font-weight:800}
+  .goal{font-size:1.08rem;margin:0 0 20px}
+  .step h4{font-size:1.05rem;margin:28px 0 8px;font-weight:700}
+
+  /* commands */
+  .cmd{margin:14px 0 6px;position:relative}
+  .cmd pre{margin:0;background:var(--ink);color:var(--code-fg);padding:16px 72px 16px 18px;border-radius:4px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:400 .9rem/1.6 var(--mono)}
+  .cmd pre .c{color:#8C9BB3}
+  .cmd pre code{background:none;padding:0;border-radius:0;font-size:inherit;color:inherit}
+  .copy{position:absolute;top:8px;right:8px;font:600 .78rem var(--sans);padding:5px 9px;background:#2A3854;border-color:#3A4A6A}
+  .copy:hover{background:var(--sync);border-color:var(--sync)}
+  .explain{margin:8px 0 18px;padding:0 0 0 18px;max-width:var(--measure);font-size:.98rem}
+  .explain li{margin:4px 0}
+  code{font-family:var(--mono);font-size:.88em;background:var(--paper-2);padding:1px 5px;border-radius:3px}
+  .key{border-left:3px solid var(--sync);background:#fff;padding:14px 18px;margin:22px 0;max-width:var(--measure)}
+  .key p{margin:0}
+  .key b{color:var(--sync)}
+
+  /* missing capture placeholder */
+  .shot-missing{border:2px dashed var(--wait);background:var(--wait-bg);color:var(--wait);border-radius:4px;padding:28px 22px;font-size:.95rem}
+  .shot-missing code{background:#fff}
+
+  /* troubleshooting */
+  .issues{display:grid;gap:0}
+  .issue{display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:24px 0;border-bottom:1px solid var(--rule)}
+  .issue:first-child{border-top:1px solid var(--rule)}
+  .issue h3{font-size:1.1rem;margin:0 0 6px}
+  .issue p{margin:0;color:var(--muted)}
+  .issue .fix p{color:var(--ink)}
+  .sym{font-family:var(--mono);font-size:.85rem;color:var(--drift);display:block;margin-bottom:6px;word-break:break-word}
+
+  .skills{columns:2;column-gap:40px;padding-left:18px;max-width:900px}
+  .skills li{margin:0 0 10px;break-inside:avoid}
+
+  footer{border-top:1px solid var(--rule);padding:40px 0 56px;color:var(--muted);font-size:.95rem}
+  footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+  @media (max-width:880px){
+    .hero-grid,.two,.issue{grid-template-columns:1fr;gap:28px}
+    .hero{padding-top:40px}
+    .skills{columns:1}
+  }
+  @media (max-width:560px){
+    .panes{grid-template-columns:1fr}
+    .step{padding-left:0}
+    .step::before{display:none}
+    .node{position:static;margin-bottom:8px}
+    .roles li{grid-template-columns:1fr;gap:2px}
+  }
+
+  /* ---------- propre à ce site ---------- */
+  .rail{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .rail li{display:grid;grid-template-columns:8.5rem 1fr;gap:12px;background:var(--ink);color:var(--code-fg);border-radius:4px;padding:11px 14px;font:400 .84rem/1.5 var(--mono);transition:opacity .3s,background-color .3s}
+  .rail b{color:#9FB0C8;font-weight:400}
+  .rail li.off{background:transparent;color:var(--muted);outline:1px dashed var(--rule);outline-offset:-1px}
+  .rail li.off b{color:var(--muted)}
+  .rail li.on{background:var(--sync);color:#fff}.rail li.on b{color:#fff}
+  .diagram svg{display:block;width:100%;height:auto;background:#fff;border:1px solid var(--rule);border-radius:4px}
+  .scroll{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;max-width:820px;font-size:1rem}
+  th,td{text-align:left;padding:11px 14px 11px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+  thead th{border-bottom:1px solid var(--ink);font-weight:700}
+  .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}.pair figure{margin:14px 0}
+  @media (max-width:880px){.pair{grid-template-columns:1fr;gap:0}}
+  @media (max-width:560px){.rail li{grid-template-columns:1fr;gap:0}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><strong>Aliou THIAM</strong><nav aria-label="Sections"><a href="#architecture">Architecture</a><a href="#resultat">Résultat</a><a href="#etapes">Les étapes</a><a href="#difficultes">Difficultés</a><a href="#competences">Compétences</a><a href="https://aliou-thiam.info/">Portfolio</a></nav></div></header>
+<main>
+<section class="hero"><div class="wrap hero-grid">
+<div><h1>Trois machines, un calcul, puis plus rien.</h1>
+<p class="lede">J'ai créé un cluster Amazon EMR, fait calculer par Spark le chiffre d'affaires par pays de 100 000 transactions, puis tout supprimé. Le cluster a vécu 50 minutes, pour un coût estimé à moins d'un dollar. Le résultat, lui, est resté. Cette page détaille chaque étape et chaque commande.</p>
+<ul class="stack" aria-label="Technologies"><li>Amazon EMR</li><li>Apache Spark</li><li>PySpark</li><li>YARN</li><li>S3</li><li>IAM</li><li>EC2</li><li>Parquet</li></ul>
+<p class="repo-links">Code source : <a href="https://github.com/thaliou/emr-spark">thaliou/emr-spark</a></p></div>
+<div class="recon" aria-labelledby="rt"><div class="recon-head"><h2 id="rt">Le principe, en direct</h2><span class="status" id="st" role="status">Éteint</span></div>
+<ul class="rail"><li><b>S3 Input/</b><span>transactions.csv</span></li><li class="off" data-m><b>Primaire</b><span>aucune machine</span></li><li class="off" data-m><b>Core 1</b><span>aucune machine</span></li><li class="off" data-m><b>Core 2</b><span>aucune machine</span></li><li class="off" id="out"><b>S3 Output/</b><span>vide</span></li></ul>
+<p class="recon-log" id="log" aria-live="polite">Aucune machine ne tourne, donc rien n'est facturé pour le calcul. Les données attendent dans S3.</p>
+<div class="recon-actions"><button type="button" id="go">Créer le cluster</button><button type="button" class="ghost" id="re">Recommencer</button></div></div>
+</div></section>
+
+<section class="block" id="architecture"><div class="wrap"><h2 class="title">Le calcul s'en va, les données restent</h2>
+<p class="intro">Sur un cluster Hadoop classique, les données vivent sur les machines. Ici, elles vivent dans S3 : on peut supprimer le cluster dès qu'il a fini.</p>
+<figure data-shot><img src="assets/architecture-emr.png" alt="Architecture : depuis S3, le cluster EMR (un primaire, deux Core) lit les données et le code, puis écrit le résultat et les journaux dans S3. Mon poste se connecte au primaire en SSH." width="2789" height="1501"><figcaption>L'architecture complète. Les données et les résultats restent hors du cluster.</figcaption></figure>
+<ul class="roles"><li><b>Amazon EMR</b><span>Crée les machines, y installe Hadoop et Spark, puis les supprime.</span></li><li><b>Spark</b><span>Découpe le calcul en tâches exécutées en parallèle.</span></li><li><b>YARN</b><span>Attribue la mémoire et les processeurs du cluster à Spark.</span></li><li><b>S3</b><span>Conserve les données, le code, les résultats et les journaux, indépendamment du cluster.</span></li><li><b>IAM</b><span>Donne à chaque acteur ses droits, et seulement ceux dont il a besoin.</span></li><li><b>Parquet</b><span>Format rangé par colonne : on ne lit que les colonnes utiles.</span></li></ul></div></section>
+
+<section class="block" id="resultat"><div class="wrap"><h2 class="title">Le résultat</h2>
+<p class="intro">Moins de 2 % séparent le premier pays du dernier. Un tel équilibre suggère un jeu de données d'entraînement : c'est la chaîne de traitement qui compte ici, pas la conclusion commerciale.</p>
+<div class="scroll"><table><thead><tr><th>Rang</th><th>Pays</th><th class="num">Chiffre d'affaires</th><th class="num">Écart au premier</th></tr></thead><tbody><tr><td>1</td><td>Allemagne</td><td class="num">11 384 380,50</td><td class="num">référence</td></tr><tr><td>2</td><td>Maroc</td><td class="num">11 278 505,00</td><td class="num">−0,9 %</td></tr><tr><td>3</td><td>Sénégal</td><td class="num">11 239 173,00</td><td class="num">−1,3 %</td></tr><tr><td>4</td><td>Canada</td><td class="num">11 231 620,50</td><td class="num">−1,3 %</td></tr><tr><td>5</td><td>France</td><td class="num">11 209 598,50</td><td class="num">−1,5 %</td></tr></tbody></table></div>
+<p>Avec 6,8 Mo, ce fichier tiendrait sur un simple PC. Il a servi à apprendre une architecture faite pour des volumes bien plus grands : le même programme fonctionnerait avec davantage de machines, à condition de retirer <code>coalesce(1)</code>.</p></div></section>
+
+<section class="block" id="etapes"><div class="wrap"><h2 class="title">Le projet, étape par étape</h2>
+<p class="intro">Réalisé le 23 décembre 2026 dans le cadre du module Big Data. Les numéros de compte et l'adresse IP sont masqués sur les captures.</p>
+<ol class="steps"><li class="step" id="etape-1"><span class="node" aria-hidden="true">1</span><h3>Écrire le programme et le tester gratuitement</h3><p class="goal">Un cluster se paie à la seconde. Le code a donc été mis au point sur Google Colab, avant d'allumer la moindre machine sur AWS.</p><div class="cmd"><pre><code>result = (clean
+    .withColumn("Revenue", F.col("Quantity") * F.col("UnitPrice"))
+    .groupBy("Country")
+    .agg(F.round(F.sum("Revenue"), 2).alias("TotalRevenue"))
+    .orderBy(F.desc("TotalRevenue"), F.asc("Country")))
+
+result.coalesce(1).write.mode("overwrite").parquet(output_path)</code></pre></div>
+<ul class="explain"><li><code>withColumn</code> calcule le revenu de chaque ligne : quantité × prix unitaire.</li><li><code>groupBy</code> réunit les lignes d'un même pays. Cette opération provoque un <em>shuffle</em> : les données circulent entre les machines.</li><li><code>sum</code> additionne, <code>orderBy</code> trie. Ce sont deux opérations différentes.</li><li><code>coalesce(1)</code> produit un seul fichier. C'est pratique ici, mais à éviter sur de gros volumes.</li></ul>
+<p>Avant le calcul, le programme vérifie que les colonnes attendues existent, retire les lignes invalides et affiche combien il en a écarté.</p>
+<div class="cmd"><pre><code>pip install pyspark
+python spark.py transactions.csv resultat
+python verify.py resultat</code></pre></div>
+<ul class="explain"><li><code>spark.py</code> reçoit deux chemins : l'entrée et la sortie. Le même fichier marche donc sur Colab et sur AWS, sans rien modifier.</li><li><code>verify.py</code> relit le résultat et contrôle que chaque pays n'apparaît qu'une fois.</li></ul>
+<figure data-shot><img src="captures/10-colab.png" alt="Exécution de spark.py et verify.py sur Colab : 100 000 lignes lues, 5 pays" width="1317" height="902" loading="lazy"><figcaption>Sur Colab : 100 000 lignes lues, aucune écartée, 5 pays. Ces chiffres servent de référence pour contrôler le cluster.</figcaption></figure></li><li class="step" id="etape-2"><span class="node" aria-hidden="true">2</span><h3>Ranger les données dans S3</h3><p class="goal">S3 est un stockage indépendant des machines : ce qui s'y trouve survit à la suppression du cluster.</p><div class="cmd"><pre><code>s3://tp-emr-aathiam-2026/
+├── Input/         transactions.csv
+├── Application/   spark.py, verify.py
+├── Output/        revenue_by_country/   (écrit par Spark)
+└── Logs/          journaux du cluster</code></pre></div>
+<ul class="explain"><li>Le bucket est à Stockholm (<code>eu-north-1</code>), la même région que le futur cluster.</li><li>L'accès public est bloqué et le chiffrement par défaut est conservé.</li><li>Séparer les dossiers permet de donner des droits différents à chacun : lire <code>Input/</code>, écrire seulement dans <code>Output/</code> et <code>Logs/</code>.</li></ul>
+<figure data-shot><img src="captures/01-s3-bucket.png" alt="Le bucket S3 avec les dossiers Application, Input, Logs et Output" width="1532" height="497" loading="lazy"><figcaption>Les quatre dossiers du bucket.</figcaption></figure>
+<div class="pair"><figure data-shot><img src="captures/02-s3-input.png" alt="Input contient transactions.csv, 6,8 Mo" width="1562" height="506" loading="lazy"><figcaption>Les données : 6,8 Mo.</figcaption></figure><figure data-shot><img src="captures/03-s3-application.png" alt="Application contient spark.py et verify.py" width="1912" height="502" loading="lazy"><figcaption>Le code, prêt à être lu par le cluster.</figcaption></figure></div></li><li class="step" id="etape-3"><span class="node" aria-hidden="true">3</span><h3>Créer deux rôles IAM distincts</h3><p class="goal">Un rôle est une identité sans mot de passe, empruntée par un service AWS. Il en faut deux, car deux acteurs différents ont besoin de droits.</p><ul class="roles"><li><b>Rôle de service</b><span><code>EMRServiceRole-TP</code> : utilisé par EMR pour créer et gérer les machines.</span></li><li><b>Rôle EC2</b><span><code>EMREC2Role-TP</code> : utilisé par les machines, donc par Spark, pour lire et écrire dans S3.</span></li></ul>
+<figure data-shot><img src="assets/roles-iam.png" alt="Le service EMR emprunte EMRServiceRole-TP, les machines EC2 empruntent EMREC2Role-TP, et le premier transmet le second avec iam:PassRole." width="2759" height="1390"><figcaption>Qui emprunte quel rôle, et ce que chacun permet.</figcaption></figure>
+<div class="pair"><figure data-shot><img src="captures/04-role-emr-confiance.png" alt="Relation de confiance avec elasticmapreduce.amazonaws.com" width="1880" height="750" loading="lazy"><figcaption>Seul le service EMR peut prendre le premier rôle.</figcaption></figure><figure data-shot><img src="captures/06-role-ec2-confiance.png" alt="Relation de confiance avec ec2.amazonaws.com" width="1885" height="776" loading="lazy"><figcaption>Seules les machines EC2 peuvent prendre le second.</figcaption></figure></div>
+<h4>Des droits limités au strict nécessaire</h4>
+<div class="cmd"><pre><code>{
+  "Sid": "ReadInputAndApplication",
+  "Effect": "Allow",
+  "Action": "s3:GetObject",
+  "Resource": [
+    "arn:aws:s3:::tp-emr-aathiam-2026/Input/*",
+    "arn:aws:s3:::tp-emr-aathiam-2026/Application/*"
+  ]
+}</code></pre></div>
+<ul class="explain"><li><code>GetObject</code> autorise la lecture, rien d'autre. Spark ne peut pas modifier les données d'origine.</li><li>Le <code>/*</code> vise les fichiers du dossier. Sans lui, la règle porterait sur un autre objet et la lecture serait refusée.</li><li>La politique complète autorise aussi l'écriture dans <code>Output/</code>, et une seconde le dépôt des journaux dans <code>Logs/</code>.</li></ul>
+<figure data-shot><img src="captures/07-role-ec2-politiques.png" alt="EMREC2Role-TP avec les politiques TP-EMR-S3-Access et TP-EMR-Logs-Access" width="1895" height="653" loading="lazy"><figcaption>Le rôle des machines : une politique pour les données, une pour les journaux.</figcaption></figure>
+<figure data-shot><img src="captures/05-role-emr-politiques.png" alt="EMRServiceRole-TP avec AmazonEMRServicePolicy_v2 et PassRole-EMREC2Role-TP" width="1878" height="696" loading="lazy"><figcaption>Le rôle de service : la politique AWS et un droit <code>iam:PassRole</code> ajouté, expliqué dans <a href="#difficultes">les difficultés</a>.</figcaption></figure>
+<div class="key"><p><b>Ce qu'il faut retenir.</b> À aucun moment une clé AWS n'a été copiée sur le cluster. Les machines obtiennent leurs droits par leur rôle.</p></div></li><li class="step" id="etape-4"><span class="node" aria-hidden="true">4</span><h3>Préparer le réseau et l'accès SSH</h3><p class="goal">Le cluster doit pouvoir être administré depuis mon poste, et depuis lui seul.</p><ul class="explain"><li>Le sous-réseau porte la balise <code>for-use-with-amazon-emr-managed-policies = true</code>. La politique AWS du rôle de service n'agit que sur les ressources ainsi marquées.</li><li>Le groupe <code>SG-EMR-SSH-TP</code> ouvre le port 22 à une seule adresse IP (<code>/32</code>). Avec <code>0.0.0.0/0</code>, tout Internet pourrait frapper à la porte.</li><li>La connexion se fait par clé RSA, sans mot de passe.</li></ul>
+<figure data-shot><img src="captures/08-subnet-balise.png" alt="Balise du sous-réseau avec la valeur true" width="1595" height="290" loading="lazy"><figcaption>La balise <code>for-use-with-amazon-emr-managed-policies</code>, posée sur le sous-réseau.</figcaption></figure>
+<figure data-shot><img src="captures/09-security-group.png" alt="Règle entrante SSH limitée à une adresse IP masquée" width="1897" height="622" loading="lazy"><figcaption>Port 22, une seule adresse autorisée (masquée ici).</figcaption></figure>
+<h4>Vérifier le quota avant de lancer</h4>
+<p>Trois machines <code>m5.xlarge</code> de 4 vCPU demandent 12 vCPU. Le quota AWS par défaut est de 5 : mieux vaut le savoir avant d'échouer.</p>
+<figure data-shot><img src="captures/11-quota.png" alt="Quota Running On-Demand Standard : 16 appliqué, 5 par défaut" width="1652" height="472" loading="lazy"><figcaption>Quota appliqué au compte : 16 vCPU. Il en faut 12.</figcaption></figure></li><li class="step" id="etape-5"><span class="node" aria-hidden="true">5</span><h3>Créer le cluster</h3><p class="goal">Un nœud primaire qui coordonne, deux nœuds Core qui calculent.</p><div class="scroll"><table><thead><tr><th>Réglage</th><th>Choix</th><th>Pourquoi</th></tr></thead><tbody><tr><td>Version</td><td>emr-7.14.0</td><td>Spark 3.5.8 et Hadoop 3.4.2</td></tr><tr><td>Machines</td><td>1 primaire, 2 Core, 0 Task</td><td>le minimum pour un vrai calcul réparti</td></tr><tr><td>Arrêt automatique</td><td>après 1 h d'inactivité</td><td>un filet de sécurité contre l'oubli</td></tr><tr><td>Journaux</td><td>dans S3</td><td>ils restent lisibles après la suppression</td></tr></tbody></table></div>
+<figure data-shot><img src="captures/12-recapitulatif.png" alt="Récapitulatif de la configuration du cluster" width="1456" height="667" loading="lazy"><figcaption>La configuration relue avant de cliquer sur « Créer ».</figcaption></figure>
+<figure data-shot><img src="captures/13-groupes-securite-cluster.png" alt="Groupes de sécurité : ElasticMapReduce-Primary et Core gérés par EMR, SG-EMR-SSH-TP en supplément" width="1011" height="391" loading="lazy"><figcaption>Mon groupe SSH s'ajoute à ceux d'EMR, sans les remplacer : ce sont eux qui laissent les machines se parler.</figcaption></figure>
+<figure data-shot><img src="captures/15-cluster-en-attente.png" alt="Cluster TP-EMR-Spark-aathiam au statut En attente" width="1917" height="677" loading="lazy"><figcaption>Statut « En attente » : le cluster est prêt à travailler. Il est aussi facturé, même sans rien faire.</figcaption></figure>
+<figure data-shot><img src="captures/14-groupes-instances.png" alt="Groupes d&#x27;instances : 1 primaire et 2 unités principales en cours d&#x27;exécution" width="1383" height="340" loading="lazy"><figcaption>Un primaire et deux Core, à la demande.</figcaption></figure>
+<figure data-shot><img src="captures/16-instances-running.png" alt="Trois instances m5.xlarge en cours d&#x27;exécution" width="1610" height="306" loading="lazy"><figcaption>Vu depuis EC2 : trois <code>m5.xlarge</code> que je n'ai pas lancées moi-même. EMR l'a fait avec son rôle de service.</figcaption></figure>
+<figure data-shot><img src="captures/17-primaire-details.png" alt="Détails du nœud primaire : VPC, sous-réseau et rôle EMREC2Role-TP" width="1602" height="375" loading="lazy"><figcaption>Le nœud primaire porte bien le rôle <code>EMREC2Role-TP</code>.</figcaption></figure>
+<div class="pair"><figure data-shot><img src="captures/19-primaire-securite.png" alt="Règles entrantes du primaire, avec la règle SSH" width="1616" height="390" loading="lazy"><figcaption>Le primaire : les règles d'EMR, plus ma règle SSH.</figcaption></figure><figure data-shot><img src="captures/18-core-securite.png" alt="Règles entrantes d&#x27;un nœud Core, sans SSH" width="1591" height="438" loading="lazy"><figcaption>Un Core : aucune entrée SSH, seulement le trafic du cluster.</figcaption></figure></div>
+<p>AWS affiche encore <code>master</code> et <code>slave</code> dans ces noms : ce sont les anciens termes pour Primary et Core.</p></li><li class="step" id="etape-6"><span class="node" aria-hidden="true">6</span><h3>Se connecter et inspecter le cluster</h3><p class="goal">Avant de lancer le calcul, vérifier que les machines se voient.</p><div class="cmd"><pre><code>chmod 400 ~/.ssh/emr-tp-key.pem
+ssh -i ~/.ssh/emr-tp-key.pem hadoop@DNS_PUBLIC_DU_PRIMAIRE</code></pre></div>
+<ul class="explain"><li><code>chmod 400</code> : moi seul peux lire la clé. SSH refuse une clé trop ouverte.</li><li><code>hadoop</code> est l'utilisateur prévu par EMR pour administrer le cluster.</li></ul>
+<figure data-shot><img src="captures/20-ssh.png" alt="Écran d&#x27;accueil EMR dans le terminal après la connexion SSH" width="1482" height="743" loading="lazy"><figcaption>Connecté au nœud primaire.</figcaption></figure>
+<div class="cmd"><pre><code>yarn node -list</code></pre></div>
+<ul class="explain"><li>Demande à YARN la liste des machines qui peuvent recevoir du calcul.</li></ul>
+<figure data-shot><img src="captures/21-yarn-nodes.png" alt="spark-submit version 3.5.8 et yarn node -list avec 2 nœuds RUNNING" width="1482" height="698" loading="lazy"><figcaption>Deux nœuds <code>RUNNING</code>, pas trois : le primaire coordonne, il ne calcule pas.</figcaption></figure></li><li class="step" id="etape-7"><span class="node" aria-hidden="true">7</span><h3>Lancer le calcul</h3><p class="goal">YARN reçoit le programme et le place sur les nœuds Core.</p><figure data-shot><img src="assets/execution-spark.png" alt="spark-submit envoie le job à YARN, qui démarre le driver sur un nœud Core et alloue les executors ; ils échangent leurs données puis écrivent dans S3." width="2693" height="1292"><figcaption>Le trajet du job en mode <code>cluster</code>.</figcaption></figure>
+<div class="cmd"><pre><code>aws s3 cp s3://tp-emr-aathiam-2026/Application/ . --recursive
+
+spark-submit --master yarn --deploy-mode cluster spark.py \
+  s3://tp-emr-aathiam-2026/Input/transactions.csv \
+  s3://tp-emr-aathiam-2026/Output/revenue_by_country/</code></pre></div>
+<ul class="explain"><li><code>--master yarn</code> : c'est YARN qui attribue la mémoire et les processeurs.</li><li><code>--deploy-mode cluster</code> : le programme principal tourne dans le cluster, pas dans mon terminal. Couper la connexion SSH n'arrêterait pas le calcul.</li><li>Les deux derniers chemins sont l'entrée et la sortie.</li></ul>
+<figure data-shot><img src="captures/22-job-succeeded.png" alt="Fin du spark-submit : state FINISHED, final status SUCCEEDED" width="1451" height="327" loading="lazy"><figcaption>Terminé en 40 secondes environ. L'<code>ApplicationMaster</code> tournait sur <code>ip-172-31-45-238</code>, un nœud Core : le mode <code>cluster</code> a bien été appliqué.</figcaption></figure>
+<p>Conséquence du mode <code>cluster</code> : le tableau ne s'affiche pas dans le terminal. Il se lit dans les journaux YARN.</p>
+<div class="cmd"><pre><code>yarn logs -applicationId application_1798057647861_0001 | grep -A 12 "Lignes lues"</code></pre></div>
+<figure data-shot><img src="captures/23-resultat-logs.png" alt="Résultat dans les journaux YARN : 100 000 lignes, 5 pays" width="1471" height="396" loading="lazy"><figcaption>Le résultat, identique à celui de Colab.</figcaption></figure>
+<h4>Le même calcul, sans SSH</h4>
+<p>Un <em>Step</em> EMR lance le même programme depuis la console. EMR le soumet, suit son état et garde sa trace. C'est la voie à préférer pour automatiser.</p>
+<figure data-shot><img src="captures/26-step-completed.png" alt="Étape RevenueByCountry au statut Completed" width="1868" height="557" loading="lazy"><figcaption>Le Step <code>RevenueByCountry</code>, terminé avec succès.</figcaption></figure></li><li class="step" id="etape-8"><span class="node" aria-hidden="true">8</span><h3>Vérifier le résultat</h3><p class="goal">Un job « réussi » n'est pas forcément un résultat juste. Un second programme relit ce qui a été écrit.</p><div class="cmd"><pre><code>spark-submit --master yarn --deploy-mode client verify.py \
+  s3://tp-emr-aathiam-2026/Output/revenue_by_country/ 2&gt;/dev/null</code></pre></div>
+<ul class="explain"><li><code>client</code> : cette fois, je veux voir le tableau dans mon terminal.</li><li><code>2&gt;/dev/null</code> masque les messages techniques de Spark.</li><li>Le programme trie de nouveau : l'ordre des lignes n'est pas garanti à la relecture d'un fichier Parquet.</li></ul>
+<figure data-shot><img src="captures/25-verify.png" alt="verify.py : 5 pays, chaque pays apparaît une seule fois : True" width="1378" height="416" loading="lazy"><figcaption>Cinq pays, chacun une seule fois, mêmes totaux.</figcaption></figure>
+<figure data-shot><img src="captures/24-s3-parquet.png" alt="Fichier Parquet et marqueur _SUCCESS dans S3" width="1333" height="70" loading="lazy"><figcaption>Dans S3 : le fichier Parquet, compressé et rangé par colonne, et le marqueur <code>_SUCCESS</code>.</figcaption></figure></li><li class="step" id="etape-9"><span class="node" aria-hidden="true">9</span><h3>Tout éteindre, et le prouver</h3><p class="goal">Trois machines oubliées coûteraient environ 19 $ par jour. L'arrêt fait partie du projet.</p><figure data-shot><img src="captures/28-cluster-resilie.png" alt="Cluster résilié après 49 minutes et 33 secondes" width="1887" height="620" loading="lazy"><figcaption>Créé à 20h19, résilié à 21h09 : 49 minutes et 33 secondes.</figcaption></figure>
+<figure data-shot><img src="captures/29-instances-resiliees.png" alt="Les trois instances EC2 au statut Résilié" width="1598" height="285" loading="lazy"><figcaption>Les trois machines sont résiliées.</figcaption></figure>
+<figure data-shot><img src="captures/30-ssh-ferme.png" alt="SG-EMR-SSH-TP sans aucune règle entrante" width="1598" height="653" loading="lazy"><figcaption>La règle SSH est supprimée : plus aucune entrée autorisée.</figcaption></figure>
+<figure data-shot><img src="captures/27-s3-logs.png" alt="Dossier Logs contenant les journaux du cluster supprimé" width="1552" height="501" loading="lazy"><figcaption>Le cluster n'existe plus, mais ses journaux sont toujours dans S3, comme les résultats.</figcaption></figure>
+<div class="key"><p><b>Ce qu'il faut retenir.</b> Le stockage et le calcul sont séparés. On allume les machines le temps du calcul, on garde les données.</p></div></li></ol></div></section>
+
+<section class="block" id="difficultes"><div class="wrap"><h2 class="title">Ce qui a coincé, et comment je l'ai réglé</h2>
+<p class="intro">Quatre problèmes rencontrés pendant la réalisation, et deux points délicats repérés avant de lancer le cluster.</p><div class="issues"><div class="issue"><div><span class="sym">Complete your account setup</span><h3>EMR refuse de s'ouvrir</h3><p>S3, IAM et EC2 fonctionnaient, mais la page EMR renvoyait vers la configuration du compte.</p></div><div class="fix"><p>Le compte était en plan gratuit, qui limite l'accès à certains services. Avant de passer au plan payant, j'ai vérifié mes crédits et estimé le coût, puis prévu l'arrêt automatique du cluster.</p><figure data-shot><img src="captures/31-plan-gratuit.png" alt="Page AWS indiquant les limites du plan gratuit" width="1388" height="747" loading="lazy"><figcaption>Le message affiché à la place d'EMR.</figcaption></figure></div></div><div class="issue"><div><span class="sym">AccessDenied … s3:PutObject … no identity-based policy allows</span><h3>Je peux lister le bucket, pas y écrire</h3><p>Lors d'un premier exercice sur un autre bucket, <code>aws s3 ls</code> marchait mais <code>aws s3 cp</code> était refusé, alors que l'envoi passait par la console.</p></div><div class="fix"><p>Deux identités différentes : la console utilisait mon compte principal, le terminal un utilisateur IAM autorisé seulement à lister. Dans AWS, tout ce qui n'est pas autorisé est refusé. Lister vise le bucket, écrire vise ses objets (<code>/*</code>) : ce sont deux règles distinctes.</p></div></div><div class="issue"><div><span class="sym">Dossier « Ouput » créé avec succès</span><h3>Une faute de frappe sans conséquence, en apparence</h3><p>J'avais créé <code>Ouput/</code> au lieu de <code>Output/</code>. Le job a pourtant réussi.</p></div><div class="fix"><p>S3 n'a pas de vrais dossiers : ce sont des préfixes dans le nom des fichiers. Spark a écrit dans <code>Output/</code>, qui est apparu tout seul. J'ai ensuite supprimé l'objet vide <code>Ouput/</code> en ligne de commande.</p><figure data-shot><img src="captures/32-faute-ouput.png" alt="Le bucket avec le dossier mal orthographié Ouput" width="1900" height="585" loading="lazy"><figcaption>Le dossier mal orthographié, repéré après coup.</figcaption></figure></div></div><div class="issue"><div><span class="sym">États-Unis (Virginie du Nord)</span><h3>La console avait changé de région</h3><p>Après le changement de plan, la console s'est rouverte sur <code>us-east-1</code>, où je n'avais ni réseau, ni clé, ni quota.</p></div><div class="fix"><p>Retour à Stockholm avant de créer quoi que ce soit. Réseaux, clés et quotas existent région par région : la région se vérifie avant chaque création.</p></div></div><div class="issue"><div><span class="sym">Country ≠ country</span><h3>Les colonnes du fichier diffèrent de l'énoncé (anticipé)</h3><p>L'énoncé suppose <code>Country</code>, <code>Quantity</code>, <code>UnitPrice</code>. Le fichier contient <code>country</code>, <code>quantity</code>, <code>unit_price</code>.</p></div><div class="fix"><p>Les noms sont regroupés en haut du programme, qui s'arrête avec un message clair si une colonne manque, au lieu de produire un résultat faux.</p></div></div><div class="issue"><div><span class="sym">iam:PassRole</span><h3>Le rôle de service ne peut pas transmettre mon rôle EC2 (anticipé)</h3><p>La politique <code>AmazonEMRServicePolicy_v2</code> n'autorise à transmettre que le rôle par défaut, <code>EMR_EC2_DefaultRole</code>.</p></div><div class="fix"><p>J'ai ajouté une politique en ligne qui autorise <code>iam:PassRole</code> pour <code>EMREC2Role-TP</code> seulement, et seulement vers EC2.</p></div></div></div></div></section>
+
+<section class="block" id="competences"><div class="wrap"><h2 class="title">Ce que ce projet démontre</h2><ul class="skills">
+<li>Déployer et administrer un cluster Spark sur Amazon EMR.</li><li>Écrire un traitement PySpark qui contrôle ses données d'entrée.</li><li>Soumettre un job à YARN, par <code>spark-submit</code> et par un Step EMR.</li><li>Appliquer le moindre privilège avec des rôles et des politiques IAM.</li><li>Limiter l'accès réseau avec des Security Groups.</li><li>Séparer le stockage du calcul avec S3 et Parquet.</li><li>Estimer un coût cloud, le limiter et vérifier le nettoyage.</li><li>Lire une erreur AWS et remonter à sa cause.</li></ul></div></section>
+</main>
+<footer><div class="wrap"><span>Aliou THIAM, élève ingénieur SID, Polytech Diamniadio (UAM), 2025–2026</span><a href="https://aliou-thiam.info/">Retour au portfolio</a></div></footer>
+<script>
+/* Clic sur une capture : ouverture en taille réelle */
+document.querySelectorAll('figure[data-shot] img').forEach(function(img){
+  var a=document.createElement('a');a.href=img.getAttribute('src');a.target='_blank';a.rel='noopener';
+  a.setAttribute('aria-label','Ouvrir la capture en taille réelle : '+img.alt);
+  img.parentNode.insertBefore(a,img);a.appendChild(img);
+});
+/* Boutons Copier sur les blocs de commandes */
+document.querySelectorAll('.cmd').forEach(function(block){
+  var btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'copy'; btn.textContent = 'Copier';
+  btn.addEventListener('click', function(){
+    var text = block.querySelector('code').innerText.split('\n').map(function(l){return l;}).join('\n').trim();
+    navigator.clipboard.writeText(text).then(function(){
+      btn.textContent = 'Copié';
+      setTimeout(function(){ btn.textContent = 'Copier'; }, 1500);
+    });
+  });
+  block.appendChild(btn);
+});
+
+
+/* Démo : vie d'un cluster éphémère */
+(function(){
+  var $=function(i){return document.getElementById(i)},m=document.querySelectorAll('[data-m]'),i=0;
+  var S=[
+    ['Éteint','','Aucune machine ne tourne, donc rien n\u2019est facturé pour le calcul. Les données attendent dans S3.','Créer le cluster',['aucune machine','aucune machine','aucune machine'],'off','vide','off'],
+    ['En attente','wait','Trois machines sont prêtes. Elles sont facturées, même sans travailler.','Lancer le calcul',['prêt','prêt','prêt'],'','vide','off'],
+    ['Calcul terminé','','Les nœuds Core ont calculé, le résultat est écrit dans S3. Les machines tournent toujours.','Supprimer le cluster',['a coordonné','a calculé','a calculé'],'','revenue_by_country/','on'],
+    ['Éteint','','Les machines ont disparu. Le résultat reste dans S3.','Créer le cluster',['aucune machine','aucune machine','aucune machine'],'off','revenue_by_country/','on']];
+  function show(){var s=S[i];$('st').textContent=s[0];$('st').className='status '+s[1];$('log').textContent=s[2];$('go').textContent=s[3];$('go').disabled=i===3;
+    m.forEach(function(e,k){e.className=s[5];e.lastElementChild.textContent=s[4][k]});$('out').className=s[7];$('out').lastElementChild.textContent=s[6];$('re').disabled=i===0}
+  $('go').onclick=function(){if(i<3)i++;show()};$('re').onclick=function(){i=0;show()};show();
+})();
+</script>
+</body>
+</html>
